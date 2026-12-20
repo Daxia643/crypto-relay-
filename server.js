@@ -1,30 +1,55 @@
-// 交易所中转：零依赖，Node 18+ 内置 fetch
-const http = require('node:http')
-
-const SECRET = process.env.SECRET || 'daxiaa2029'   // ← 换成你自己的随机串
-const ORIGINS = {
+var http = require('node:http')
+var SECRET = process.env.SECRET || 'daxiaa2029'
+var ORIGINS = {
   okx: 'https://www.okx.com',
   binance: 'https://api.binance.com',
-  fapi: 'https://fapi.binance.com',
+  fapi: 'https://fapi.binance.com'
 }
-const SKIP_HEADERS = new Set(['host', 'content-length', 'connection', 'accept-encoding'])
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', 'http://localhost')
-  if (url.pathname === '/' || url.pathname === '/healthz') {
-    res.writeHead(200, { 'content-type': 'text/plain' })
-    res.end('relay ok')
+function handler(req, res) {
+  var u = new URL(req.url || '/', 'http://x')
+  var pre = '/' + SECRET + '/'
+  if (u.pathname.startsWith(pre) === false) {
+    var code = u.pathname === '/' ? 200 : 404
+    res.writeHead(code, { 'content-type': 'text/plain' })
+    res.end(code === 200 ? 'relay ok' : 'not found')
     return
   }
-  const prefix = '/' + SECRET + '/'
-  if (!url.pathname.startsWith(prefix)) {
+  var rest = u.pathname.slice(pre.length)
+  var idx = rest.indexOf('/')
+  var kind = idx === -1 ? rest : rest.slice(0, idx)
+  var path = idx === -1 ? '/' : rest.slice(idx)
+  var origin = ORIGINS[kind]
+  if (origin === undefined) {
     res.writeHead(404, { 'content-type': 'text/plain' })
-    res.end('not found')
+    res.end('unknown exchange')
     return
   }
-  const rest = url.pathname.slice(prefix.length)
-  const slash = rest.indexOf('/')
-  const kind = slash  {
-  console.log('relay listening on ' + (process.env.PORT || 3000))
-})
- 
+  var chunks = []
+  req.on('data', function (c) { chunks.push(c) })
+  req.on('end', function () {
+    var headers = Object.assign({}, req.headers)
+    delete headers.host
+    delete headers['content-length']
+    delete headers.connection
+    var noBody = req.method === 'GET' || req.method === 'HEAD'
+    fetch(origin + path + u.search, {
+      method: req.method,
+      headers: headers,
+      body: noBody ? undefined : Buffer.concat(chunks)
+    }).then(function (r) {
+      return r.arrayBuffer().then(function (buf) {
+        res.writeHead(r.status, {
+          'content-type': r.headers.get('content-type') || 'application/json',
+          'access-control-allow-origin': '*'
+        })
+        res.end(Buffer.from(buf))
+      })
+    }).catch(function (e) {
+      res.writeHead(502, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ code: 'relay_error', msg: String(e.message) }))
+    })
+  })
+}
+
+http.createServer(handler).listen(process.env.PORT || 3000)
