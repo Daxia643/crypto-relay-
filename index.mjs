@@ -19,16 +19,28 @@ const server = http.createServer(async (req, res) => {
       ? 'https://api.binance.com'
       : url.startsWith('/api/v5/')
         ? 'https://www.okx.com'
-        : ''
+        : url.startsWith('/api/v4/')
+          ? 'https://api.gateio.ws'
+          : ''
   if (!base) {
     res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
     return res.end(JSON.stringify({ ok: false, error: 'unsupported path' }))
   }
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
-  const body = chunks.length ? Buffer.concat(chunks) : undefined
+  let body
+  if (chunks.length) {
+    const total = chunks.reduce((n, c) => n + c.length, 0)
+    const merged = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      merged.set(chunk, offset)
+      offset += chunk.length
+    }
+    body = merged
+  }
   const headers = { 'user-agent': 'zhibi-quant-relay/1.0', accept: 'application/json' }
-  for (const key of ['x-mbx-apikey', 'content-type', 'ok-access-key', 'ok-access-sign', 'ok-access-timestamp', 'ok-access-passphrase', 'x-simulated-trading']) {
+  for (const key of ['x-mbx-apikey', 'content-type', 'ok-access-key', 'ok-access-sign', 'ok-access-timestamp', 'ok-access-passphrase', 'x-simulated-trading', 'key', 'sign', 'timestamp']) {
     if (req.headers[key]) headers[key] = String(req.headers[key])
   }
   try {
